@@ -223,6 +223,8 @@ def build_cluster_map(
             }
             valid["_colour"] = valid[label_col].map(colour_map)
             valid["_label_str"] = "Cluster " + valid[label_col].astype(str)
+            cluster_sizes = valid.groupby(label_col).size()
+            valid["_population"] = valid[label_col].map(cluster_sizes)
 
             fig.add_trace(go.Scattermapbox(
                 lat=valid["pickup_lat"],
@@ -234,7 +236,8 @@ def build_cluster_map(
                     opacity=0.55,
                 ),
                 text=valid["_label_str"],
-                hovertemplate="<b>%{text}</b><br>Lat: %{lat:.5f}<br>Lon: %{lon:.5f}<extra></extra>",
+                customdata=valid["_population"],
+                hovertemplate="<b>%{text}</b><br>Population: %{customdata:,}<br>Lat: %{lat:.5f}<br>Lon: %{lon:.5f}<extra></extra>",
                 name=f"{model} Clusters",
             ))
 
@@ -475,7 +478,7 @@ with map_col:
             model=model_toggle,
             show_hotspot_polygons=show_polygons,
         )
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True})
 
         if model_toggle == "DBSCAN":
             st.caption(
