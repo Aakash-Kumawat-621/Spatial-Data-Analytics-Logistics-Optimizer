@@ -169,18 +169,47 @@ def action_for_demand(n: int) -> str:
     return "dispatch_1_driver"
 
 
-def fetch_api_recommendations(lat: float, lon: float) -> list[dict]:
+def fetch_api_recommendations(lat: float, lon: float, hotspots_df: pd.DataFrame = None, window: str = None) -> list[dict]:
     try:
         r = requests.get(
             f"{API_BASE}/route-recommendation",
             params={"driver_lat": lat, "driver_lon": lon},
-            timeout=2,
+            timeout=1,
         )
         if r.status_code == 200:
             return r.json()
     except Exception:
         pass
-    return []
+    
+    # ☁️ Local Fallback (for Cloud Deployment without FastAPI)
+    if hotspots_df is None or hotspots_df.empty or window is None:
+        return []
+        
+    hz = hotspots_df[hotspots_df["time_window"] == window].copy()
+    if hz.empty:
+        return []
+        
+    # Haversine distance
+    r_earth = 6371
+    phi1, phi2 = np.radians(lat), np.radians(hz["centroid_lat"])
+    dphi = np.radians(hz["centroid_lat"] - lat)
+    dlam = np.radians(hz["centroid_lon"] - lon)
+    a = np.sin(dphi/2)**2 + np.cos(phi1)*np.cos(phi2)*np.sin(dlam/2)**2
+    hz["dist_km"] = 2 * r_earth * np.arcsin(np.sqrt(a))
+    
+    hz["score"] = hz["demand_count"] / (hz["dist_km"] + 0.1)
+    top = hz.sort_values("score", ascending=False).head(3)
+    
+    return [
+        {
+            "zone_id": row["zone_id"],
+            "distance_km": round(row["dist_km"], 2),
+            "demand_score": int(row["demand_count"]),
+            "recommended_action": action_for_demand(int(row["demand_count"])),
+            "centroid": {"lat": row["centroid_lat"], "lon": row["centroid_lon"]}
+        }
+        for _, row in top.iterrows()
+    ]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -342,12 +371,28 @@ with st.sidebar:
         index=0,
     )
 
+    DAY_LABELS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    selected_days = st.multiselect(
+        "Day of Week Filter (Map)",
+        options=range(7),
+        format_func=lambda d: DAY_LABELS[d],
+        default=list(range(7)),
+    )
+
     model_toggle = st.radio(
         "Clustering Model",
         options=["DBSCAN", "KMeans"],
         horizontal=True,
         help="Toggle to compare DBSCAN (noise-aware) vs K-Means (force-assigns all points).",
     )
+    
+    tune_dbscan = False
+    if model_toggle == "DBSCAN":
+        with st.expander("🧪 Live Tune DBSCAN"):
+            st.markdown("Dynamically adjust hyperparams on the sampled data.")
+            tune_dbscan = st.checkbox("Enable Live Tuning", value=False)
+            live_eps = st.slider("eps (meters radius)", 50, 1000, 150, 50)
+            live_min = st.slider("min_samples", 5, 100, 10, 5)
 
     top_n = st.slider("Top-N Hotspots", min_value=3, max_value=20, value=10, step=1)
     show_polygons = st.checkbox("Show Convex Hull Polygons", value=True)
@@ -376,6 +421,19 @@ with st.sidebar:
 
 hotspots = load_hotspots()
 points   = load_clustered(selected_window_key, model_toggle)
+
+if points is not None and not points.empty:
+    # 1. Apply Day of Week filter
+    if "day_of_week" in points.columns and len(selected_days) < 7:
+        points = points[points["day_of_week"].isin(selected_days)].copy()
+
+    # 2. Live Tune DBSCAN
+    if tune_dbscan and model_toggle == "DBSCAN" and not points.empty:
+        from sklearn.cluster import DBSCAN
+        rad_eps = (live_eps / 1000.0) / 6371.0
+        coords = np.radians(points[["pickup_lat", "pickup_lon"]].values)
+        model = DBSCAN(eps=rad_eps, min_samples=live_min, metric="haversine", algorithm="ball_tree")
+        points["cluster_label"] = model.fit_predict(coords)
 
 window_hotspots = (
     hotspots[hotspots["time_window"] == selected_window_key].copy()
@@ -588,7 +646,7 @@ if run_route:
         unsafe_allow_html=True,
     )
 
-    recs = fetch_api_recommendations(driver_lat, driver_lon)
+    recs = fetch_api_recommendations(driver_lat, driver_lon, hotspots, selected_window_key)
 
     if recs:
         st.success(f"Found {len(recs)} recommended zone(s).")
@@ -600,9 +658,7 @@ if run_route:
                 cols[2].metric("Action", z["recommended_action"].replace("_", " ").title())
     else:
         st.warning(
-            "Could not reach the API. Start the FastAPI server first:\n"
-            "```\nuvicorn src.api.main:app --reload\n```\n\n"
-            "Alternatively, route recommendations are available in the Top-N table above.",
+            "No hotspots available for routing.",
             icon="⚠️",
         )
 

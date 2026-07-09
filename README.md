@@ -136,6 +136,21 @@ Visualize the hotspots and run route-recommendation simulations.
 streamlit run dashboard/app.py
 ```
 
+## ☁️ Cloud Deployment (Streamlit Community Cloud)
+
+You can deploy this dashboard online for free using [Streamlit Community Cloud](https://share.streamlit.io).
+
+1. Push this entire repository to a public GitHub repository.
+2. Log in to [share.streamlit.io](https://share.streamlit.io) with your GitHub account.
+3. Click **New app**.
+4. Select your repository, set the branch to `main`, and set the Main file path to:
+   ```text
+   dashboard/app.py
+   ```
+5. Click **Deploy!**
+
+*Note: The FastAPI background server (`src.api.main`) will not run on Streamlit Community Cloud. However, the Route Simulator in the dashboard has been explicitly designed with a local fallback, so it will continue to provide accurate routing recommendations by calculating nearest-centroids on the fly!*
+
 ## 🧪 Testing
 
 The pipeline is fully unit-tested with **122 passing tests**, ensuring numerical stability, coordinate bounds, and accurate metric evaluation.
