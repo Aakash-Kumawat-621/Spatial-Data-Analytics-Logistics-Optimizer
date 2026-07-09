@@ -1,0 +1,14 @@
+pandas
+scikit-learn
+shapely
+geopandas
+scipy
+matplotlib
+fastapi
+uvicorn
+streamlit
+streamlit-folium
+folium
+plotly
+pyarrow
+jupyter
