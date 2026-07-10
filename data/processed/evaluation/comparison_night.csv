@@ -1,0 +1,3 @@
+window,method,total_rows,n_clusters,noise_count,noise_pct,silhouette,davies_bouldin,calinski_harabasz,centroid_drift_km,n_outliers_injected
+night,DBSCAN,45825,3,254,0.55,0.7346,0.3139,2461526.45,0.0003,2291
+night,KMeans,45825,4,0,0.0,0.6976,0.4212,3346554.11,3.365,2291
